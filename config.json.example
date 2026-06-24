@@ -15,5 +15,6 @@
         "safari": [
             "app.ajay.sponsor.macos.extension"
         ]
-    }
+    },
+	"freeAccess": true
 }

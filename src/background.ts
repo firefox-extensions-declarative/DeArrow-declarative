@@ -14,7 +14,65 @@ import { chromeP } from "../maze-utils/src/browserApi";
 setupTabUpdates(Config);
 setupBackgroundRequestProxy();
 
-waitFor(() => Config.isReady()).then(() => {
+const preservedSyncStateKeys = new Set([
+    "userID",
+    "titleReplacements",
+    "thumbnailReplacements",
+    "showInfoAboutRandomThumbnails",
+    "showInfoAboutCasualMode",
+    "firstThumbnailSubmitted",
+    "donateClicked",
+    "licenseKey",
+    "activated",
+    "alreadyActivated",
+    "freeActivation",
+    "freeTrialStart",
+    "freeTrialEnded",
+    "freeAccessRequestStart",
+    "freeAccessWaitingPeriod",
+    "showActivatedMessage",
+    "confirmGuidelinesCount",
+    "lastGuidelinesConfirmation"
+]);
+
+async function applyManagedStorageConfig(): Promise<void> {
+    let managed: Record<string, unknown> = {};
+    try {
+        if (typeof chrome.storage.managed?.get === "function") {
+            managed = await new Promise<Record<string, unknown>>((resolve) => {
+                chrome.storage.managed.get(null, (items) => {
+                    resolve((items ?? {}) as Record<string, unknown>);
+                });
+            });
+        }
+    } catch {
+        // No managed policy configured, or unsupported browser.
+    }
+
+    if (Object.keys(managed).length === 0) {
+        return;
+    }
+
+    const currentSyncItems = await new Promise<Record<string, unknown>>((resolve) => {
+        chrome.storage.sync.get(null, (items) => {
+            resolve((items ?? {}) as Record<string, unknown>);
+        });
+    });
+    const keysToRemove = Object.keys(currentSyncItems).filter((key) => !preservedSyncStateKeys.has(key));
+
+    if (keysToRemove.length) {
+        await chrome.storage.sync.remove(keysToRemove);
+    }
+
+    await chrome.storage.sync.set(managed);
+}
+
+chrome.runtime.onStartup.addListener(() => {
+    void applyManagedStorageConfig();
+});
+
+waitFor(() => Config.isReady()).then(async () => {
+    await applyManagedStorageConfig();
     if (!Config.config!.activated && (Config.config!.alreadyActivated || Config.config!.licenseKey)) {
         Config.config!.activated = true;
     }
